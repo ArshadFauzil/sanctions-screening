@@ -274,7 +274,7 @@ def test_every_unique_acronym_finds_its_entry(conn, blocker):
 
 
 # ===========================================================================
-# 6. nicknames — the known limitation deferred to Phase 4
+# 6. nicknames — the Phase 3 known limitation, fixed in Phase 4
 # ===========================================================================
 
 NICKNAMES = {"JOSE": "Pepe", "FRANCISCO": "Paco", "JOHN": "Jack", "WILLIAM": "Bill",
@@ -312,16 +312,10 @@ def test_full_given_name_plus_one_surname(blocker, nickname_cases):
     assert r >= 0.99, f"{r:.3f} of {n}"
 
 
-@pytest.mark.xfail(strict=True, reason="Known limitation (blocking.md): nickname + one surname, "
-                   "measured 354/376 = 0.94. Phase 4 adds a nickname table to blocking.")
 def test_nickname_plus_one_surname(blocker, nickname_cases):
+    """The Phase 3 known limitation, fixed in Phase 4 by the nickname table
+    (query expansion + nickname-aware token_sim): 354/376 before, 375/376 after.
+    The remaining miss, 'Pepe Lopez', is pinned in
+    tests/phase4_adjudication/test_nicknames.py."""
     r, n = _recall(blocker, nickname_cases, lambda nick, ft, last, lt: f"{nick} {lt[0]}")
-    assert r >= 0.98, f"{r:.3f} of {n}"
-
-
-@pytest.mark.xfail(strict=True, reason="Documented misses in blocking.md 'Known limitation: nicknames'")
-@pytest.mark.parametrize("query, uid", [
-    ("Pepe Lopez", 24705), ("Pepe Rodriguez", 49765), ("Paco Gonzalez", 58038), ("Paco Flores", 46492),
-])
-def test_documented_nickname_misses(blocker, query, uid):
-    assert any(c.uid == uid for c in blocker.block(query, "individual"))
+    assert r >= 0.99, f"{r:.3f} of {n}"

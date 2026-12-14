@@ -13,6 +13,8 @@ Two stages (see docs/blocking.md for the measured reasoning):
      phonetic  metaphone keys overlap            spellings that sound alike
      acronym   exact initials match (entities)   "SCD" — nothing else can find it;
                                                  3+ characters only (MIN_ACRONYM_LENGTH)
+     nickname  the trigram + phonetic passes re-run for "JOSE LOPEZ" when the
+               customer is "PEPE LOPEZ" (individuals; NICKNAME_GROUPS)
 
 2. RESCORING — precise similarity in Python, on every name (primary + all
    aliases) of every generated entry. One score per entry = its best name.
@@ -34,7 +36,7 @@ import jellyfish
 from rapidfuzz.distance import JaroWinkler
 
 from common.names import normalize, strip_legal_forms, strip_legal_suffix
-from common.reference_tables import MIN_ACRONYM_LENGTH
+from common.reference_tables import MIN_ACRONYM_LENGTH, NICKNAME_MAP
 
 # Which index rows a query may be compared against. An entity query also
 # searches vessels and aircraft: a company named after a listed ship is a real
@@ -55,6 +57,8 @@ ACRONYM_SCORE = 0.90      # an exact acronym hit has no similarity score of its 
 # (Before the 3-character minimum, "AS" had 124 rows and lost 21 of 100 entries.)
 ACRONYM_LIMIT = 100
 TOKEN_MATCH_FLOOR = 0.85  # entity tokens below this JW count as unmatched (noise)
+NICKNAME_SCORE = 0.95     # PEPE ~ JOSE: the same name, but not literally the same token
+MAX_NICKNAME_VARIANTS = 8 # extra generation passes per query, worst case
 
 
 @dataclass
@@ -88,7 +92,25 @@ def token_sim(a: str, b: str) -> float:
         return 1.0
     if len(a) == 1 or len(b) == 1:
         return 0.9 if a[0] == b[0] else 0.0
+    if b in NICKNAME_MAP.get(a, ()):
+        return NICKNAME_SCORE
     return JaroWinkler.similarity(a, b)
+
+
+def nickname_variants(norm: str) -> list[str]:
+    """The query with ONE token swapped for each of its nickname siblings.
+
+    'PEPE LOPEZ' -> ['JOSE LOPEZ']. A nickname shares no trigrams and no
+    metaphone key with its full name, so the generators can only find
+    'Jose Lopez' if they are asked for it. One swap at a time, sorted, capped
+    at MAX_NICKNAME_VARIANTS: each variant costs one more generation pass.
+    """
+    toks = norm.split()
+    out = []
+    for i, t in enumerate(toks):
+        for sib in NICKNAME_MAP.get(t, ()):
+            out.append(" ".join(toks[:i] + [sib] + toks[i + 1:]))
+    return out[:MAX_NICKNAME_VARIANTS]
 
 
 def _monge_elkan(xs: list[str], ys: list[str]) -> float:
@@ -228,6 +250,16 @@ class Blocker:
                                        "alim": self.acronym_limit})
             for uid, gen in cur.fetchall():
                 gens[uid].add(gen)
+            # Nicknames (individuals only): also generate for 'JOSE LOPEZ' when
+            # the customer is 'PEPE LOPEZ'. Hits are tagged 'nickname'.
+            for variant in (nickname_variants(norm) if subject_type == "individual" else []):
+                vkeys = [k for k in {jellyfish.metaphone(t) for t in variant.split()
+                                     if len(t) >= 3 and t.isalpha()} if k]
+                cur.execute(GENERATE_SQL, {"q": variant, "types": types, "keys": vkeys,
+                                           "qacr": [], "qinit": [], "lim": self.limit,
+                                           "alim": self.acronym_limit})
+                for uid, _gen in cur.fetchall():
+                    gens[uid].add("nickname")
             if not gens:
                 return []
             # Rescore EVERY name of each generated entry, not just the row that

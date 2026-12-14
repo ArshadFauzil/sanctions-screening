@@ -26,6 +26,7 @@ customer name
    │      a. trigram similarity        typos, transliteration, word order
    │      b. phonetic key              spelling variants that sound alike
    │      c. acronym lookup (entities) "SCD" — nothing else can find it (3+ characters)
+   │      d. nickname expansion (individuals) "Pepe Lopez" also searches "Jose Lopez"
    │      → union, typically 5–50 entries
    │
    ├─ 2. RESCORING              — precise, in Python   blocking.py  individual_score /
@@ -330,8 +331,8 @@ group lost 21 of its 100 entities to the row-counting `LIMIT` (see Step 1c).
 | 5 | 0.00 | 1.000 | 4,746 | 986 |
 | 5 | **0.50** | **1.000** | **3,229** | **835** |
 | 5 | 0.60 | 1.000 | 2,880 | 797 |
-| 5 | 0.70 | 0.976 | 2,314 | 734 |
-| 10 | 0.50 | 1.000 | 5,445 | 835 |
+| 5 | 0.70 | 0.976 | 2,321 | 734 |
+| 10 | 0.50 | 1.000 | 5,450 | 835 |
 
 Recall holds to a floor of 0.60 and drops at 0.70, so **k = 5, floor = 0.50** keeps a 0.1
 safety margin below the cliff. If Phase 4 sends all of a query's candidates to the LLM in **one
@@ -342,8 +343,8 @@ pair count.
 
 | | threshold | recall | false positives per true hit |
 |---|---|---|---|
-| individuals | 0.90 | 0.993 | 0.34 |
-| individuals | 0.85 | 1.000 | 2.01 |
+| individuals | 0.90 | 0.993 | 0.35 |
+| individuals | 0.85 | 1.000 | 2.03 |
 | entities | 0.90 | 0.768 | 3.14 |
 | entities | 0.80 | 0.832 | 3.73 |
 
@@ -448,7 +449,20 @@ None is needed at 44k names. In order of effort — each must be re-checked with
 4. **Split the table by subject type** (individuals vs entities/vessels/aircraft), halving the
    rows any one query's index must cover.
 
-## Known limitation: nicknames (deferred to Phase 4)
+## Nicknames (a Phase 3 limitation, fixed in Phase 4)
+
+**Fixed (29 Oct 2026).** `NICKNAME_GROUPS` in `common/reference_tables.py` (English, Spanish,
+Russian; a diminutive shared by two names, such as BETO, is left out) is now used in two places:
+generation re-runs the trigram and phonetic passes for each nickname variant of an individual's
+name (`nickname_variants()`, at most 8, hits tagged `nickname`), and `token_sim()` scores a
+nickname pair 0.95. Measured on every listed individual whose given name is in the table:
+nickname + one surname is shortlisted **375/376** times (354/376 before). The one miss,
+`Pepe Lopez`, is not a nickname problem: 40 listed people are named LOPEZ and the entry's full
+name has a middle name, so even the full-name query `Jose Lopez` ranks it only 7th. Dev-split
+recall is unchanged (1.000). The expansion adds a few candidates: name-only screening of
+individuals at 0.80 now raises 1,012 alerts (996 before). The section below is the original
+measurement that motivated the fix.
+
 
 Blocking has no notion that Bill = William, Jack = John, Pepe = José or Sasha = Aleksandr. The
 only name-equivalence data is the transliteration table (spelling variants, not nicknames), and

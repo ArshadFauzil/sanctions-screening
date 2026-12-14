@@ -1,6 +1,6 @@
 # Tests
 
-Phase 3 (blocking) has 1,086 test cases. Property tests add about 5,500 randomly generated inputs on
+Phase 3 (blocking) has 1,082 test cases and Phase 4 (adjudication) 424. Property tests add about 5,500 randomly generated inputs on
 top of those. The slow sweeps run about 10,600 real blocking queries against the full OFAC list.
 
 ## Running
@@ -21,11 +21,29 @@ Without them, those tests are **skipped**, not failed, so the unit tests still r
 A healthy run ends like this:
 
 ```
-1068 passed, 14 deselected, 4 xfailed      (fast; the 14 deselected are the slow ones)
-9 passed, 1072 deselected, 5 xfailed       (-m slow)
+1490 passed, 11 deselected, 5 xfailed      (fast; the 11 deselected are the slow ones)
+11 passed, 1495 deselected                (-m slow)
 ```
 
 `xfailed` means "expected to fail". Each one is a known gap with its reason attached (see below).
+
+## Phase 4 (`tests/phase4_adjudication/`, 424 tests)
+
+Written before the code they test. No test calls a real LLM: `fakes.FakeChatModel` stands in for
+the provider and scripts successes, rate limits and malformed output.
+
+| file | what it pins |
+|---|---|
+| `test_countries.py` | `normalize_country()`; every country string on the list normalises, except 51 reviewed non-countries |
+| `test_nicknames.py` | the nickname table; blocking's expansion; the four documented misses (one still a miss: crowded surname) |
+| `test_schemas.py` | which reasons fit which verdict; no outcome field the model could fill |
+| `test_profiles.py` | birth-year ranges and the labeller-compatible count; places of birth read from the right |
+| `test_rules.py` | `precheck()` may only clear; missing or unnormalisable values are never conflicts; `decide()` agrees with the benchmark labeller on all 120 combinations |
+| `test_validate.py` | invented aliases and cities, skipped or duplicated candidates, contradictory reasons |
+| `test_llm.py` | prompt hash, case input (no labels or uids), cache keys, retries with backoff, permanent errors, provider choice |
+| `test_rules_adjudicator.py` | A1's verdicts, including the real dev-split cases it first got wrong |
+| `test_graph.py` | routing, retry, partial fail-safe, provider outage, chunks of 20, the record, interrupt and resume |
+| `test_run_adjudication.py` | operating point, label stripping; `-m slow`: the whole dev split with A1 (0 true pairs cleared by rules) |
 
 ## Which technique is tested where
 

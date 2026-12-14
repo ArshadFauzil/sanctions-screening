@@ -151,3 +151,107 @@ LEADING_LEGAL_FORMS: tuple[str, ...] = (
     "FEDERAL STATE UNITARY ENTERPRISE", "OOO", "ZAO", "OAO", "PAO", "AO", "PJSC", "OJSC",
     "CJSC", "JSC", "LLC", "TOO", "IP", "CHP",
 )
+
+
+# ---------------------------------------------------------------------------
+# 4. Country aliases (Phase 4).
+#
+# The precheck compares a customer's country with the countries an SDN entry
+# lists. pycountry knows ISO names and codes; this table adds what it does not:
+# OFAC's own spellings ("Burma", "Korea, North", "Congo, Democratic Republic
+# of the"), common short forms ("UAE", "UK", "DPRK") and territories. Keys are
+# normalize()d strings; values are ISO 3166 alpha-3 codes (XKX for Kosovo, the
+# code banks and the EU use; it has no ISO entry).
+#
+# Deliberately absent: historic states (USSR, ex-Yugoslavia, Serbia and
+# Montenegro) and disputed regions (Crimea, Kashmir). They cannot be mapped to
+# one present-day country, so they normalise to None — "not decisive" — and the
+# precheck never clears on them.
+# ---------------------------------------------------------------------------
+COUNTRY_ALIASES: dict[str, str] = {
+    "RUSSIA": "RUS", "THE RUSSIAN FEDERATION": "RUS",
+    "BURMA": "MMR",
+    "DPRK": "PRK", "NORTH KOREA": "PRK", "KOREA NORTH": "PRK", "DEMOCRATIC PEOPLE S REPUBLIC OF KOREA": "PRK",
+    "SOUTH KOREA": "KOR", "KOREA SOUTH": "KOR",
+    "DRC": "COD", "CONGO DEMOCRATIC REPUBLIC OF THE": "COD", "DEMOCRATIC REPUBLIC OF THE CONGO": "COD",
+    "CONGO REPUBLIC OF THE": "COG", "REPUBLIC OF THE CONGO": "COG",
+    "THE GAMBIA": "GMB", "GAMBIA THE": "GMB", "BAHAMAS THE": "BHS", "THE BAHAMAS": "BHS",
+    "COMOROS ISLANDS": "COM", "CURACAO": "CUW", "MAN ISLE OF": "IMN", "MACAU": "MAC",
+    "UK": "GBR", "U K": "GBR", "ENGLAND": "GBR", "SCOTLAND": "GBR", "WALES": "GBR", "GREAT BRITAIN": "GBR",
+    "UAE": "ARE", "U A E": "ARE", "U S A": "USA", "U S": "USA", "UNITED STATES": "USA",
+    "HOLLAND": "NLD", "THE NETHERLANDS": "NLD",
+    "KOSOVO": "XKX",
+    "PALESTINE": "PSE", "PALESTINIAN": "PSE", "PALESTINIAN TERRITORIES": "PSE",
+    "WEST BANK": "PSE", "WEST BANK PALESTINIAN AUTHORITY": "PSE",
+    "GAZA": "PSE", "GAZA STRIP": "PSE", "GAZA PALESTINIAN AUTHORITY": "PSE", "NORTH GAZA": "PSE",
+    "NORTHERN GAZA": "PSE",
+    "BOSNIA": "BIH", "BOSNIA HERZEGOVINA": "BIH", "BOSINA HERZEGOVINA": "BIH",
+    "PHILLIPINES": "PHL", "THE PHILIPPINES": "PHL",
+    "COTE D IVOIRE": "CIV", "IVORY COAST": "CIV",
+    "MACEDONIA": "MKD", "NORTH MACEDONIA THE REPUBLIC OF": "MKD",
+    "TURKEY": "TUR", "TURKIYE": "TUR",
+    "CZECH REPUBLIC": "CZE", "VIETNAM": "VNM", "LAOS": "LAO", "SYRIA": "SYR", "IRAN": "IRN",
+    "BOLIVIA": "BOL", "VENEZUELA": "VEN", "TANZANIA": "TZA", "MOLDOVA": "MDA", "TAIWAN": "TWN",
+}
+
+
+# ---------------------------------------------------------------------------
+# 5. Nicknames (Phase 4 plan section 7).
+#
+# A nickname is not a spelling variant, so neither trigram nor phonetic
+# similarity connects it: PEPE and JOSE share no letters' worth of trigrams and
+# no metaphone key. Phase 3 measured the cost: 'nickname + one surname' records
+# were shortlisted 16 times in 20. Each group is one name and its common
+# diminutives in the languages that dominate this list (Spanish, Russian) plus
+# English. A token belongs to ONE group only: diminutives shared by two names
+# (BETO = Alberto or Roberto, ALEX = Aleksandr or Aleksei) are left out, because
+# expanding them would be a guess.
+#
+# Used by blocking (query expansion; token_sim scores a pair 0.95) and by the
+# adjudicator prompt, which receives matching pairs as facts.
+# ---------------------------------------------------------------------------
+NICKNAME_GROUPS: tuple[frozenset[str], ...] = (
+    # English
+    frozenset({"WILLIAM", "BILL", "WILL"}),
+    frozenset({"JOHN", "JACK", "JOHNNY"}),
+    frozenset({"ROBERT", "BOB", "BOBBY"}),
+    frozenset({"JAMES", "JIM", "JIMMY"}),
+    frozenset({"THOMAS", "TOM", "TOMMY"}),
+    frozenset({"RICHARD", "DICK", "RICK"}),
+    frozenset({"MICHAEL", "MIKE"}),
+    frozenset({"EDWARD", "TED", "EDDIE"}),
+    # Spanish
+    frozenset({"JOSE", "PEPE", "CHEPE"}),
+    frozenset({"FRANCISCO", "PACO", "PANCHO", "FRANCO"}),
+    frozenset({"JESUS", "CHUCHO", "CHUY"}),
+    frozenset({"GUADALUPE", "LUPE", "LUPITA"}),
+    frozenset({"IGNACIO", "NACHO"}),
+    frozenset({"GUILLERMO", "MEMO"}),
+    frozenset({"EDUARDO", "LALO"}),
+    frozenset({"ENRIQUE", "QUIQUE"}),
+    frozenset({"ANTONIO", "TONO"}),
+    frozenset({"ROSARIO", "CHARO"}),
+    frozenset({"MANUEL", "MANOLO"}),
+    # Russian / Ukrainian
+    frozenset({"ALEKSANDR", "ALEXANDER", "ALEXANDR", "OLEKSANDR", "SASHA"}),
+    frozenset({"DMITRY", "DMITRI", "DMITRII", "DIMITRY", "DIMA"}),
+    frozenset({"VLADIMIR", "VOLODYA", "VOVA"}),
+    frozenset({"MIKHAIL", "MICHAIL", "MYKHAILO", "MISHA"}),
+    frozenset({"NIKOLAI", "NIKOLAY", "KOLYA"}),
+    frozenset({"YEVGENY", "YEVGENIY", "EVGENY", "EVGENII", "ZHENYA"}),
+    frozenset({"SERGEY", "SERGEI", "SERGUEI", "SERYOZHA"}),
+    frozenset({"ALEKSEI", "ALEKSEY", "ALEXEI", "LYOSHA"}),
+    frozenset({"IVAN", "VANYA"}),
+    frozenset({"PYOTR", "PETYA"}),
+    frozenset({"KONSTANTIN", "KOSTYA"}),
+    frozenset({"ANATOLY", "ANATOLIY", "TOLYA"}),
+    frozenset({"YURI", "YURIY", "YURA"}),
+    frozenset({"GRIGORY", "GRIGORIY", "GRISHA"}),
+    frozenset({"BORIS", "BORYA"}),
+)
+
+NICKNAME_MAP: dict[str, tuple[str, ...]] = {}
+for _group in NICKNAME_GROUPS:
+    for _tok in _group:
+        NICKNAME_MAP[_tok] = tuple(sorted(_group - {_tok}))
+

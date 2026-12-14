@@ -17,8 +17,11 @@ phase2_benchmark/     labelled test queries with free ground truth
 phase3_blocking/      cheap candidate retrieval: 19k listed entries → a shortlist of ~5
     build_name_index.py, blocking.py, run_blocking.py, eval_blocking.py
     blocking.md           design, measurements, scaling notes
-phase4_adjudication/  LangGraph adjudicator (planned)
-    phase4-adjudication-plan.md
+phase4_adjudication/  the adjudicator: precheck rules, one LLM judgement per customer, the match rule in code
+    schemas.py, profiles.py, rules.py, llm.py, validate.py, rules_adjudicator.py, graph.py,
+    run_adjudication.py, prompts/adjudicate_v1.md
+    phase4-adjudication-plan.md   design and reasoning
+    README.md                     what was built, how to run it, measurements
 phase5_evaluation/    evaluation of the adjudicator (planned)
     phase5-evaluation-plan.md
 data/                 sdn.xml, sdn_advanced.xml — not committed (download from OFAC)
@@ -36,6 +39,12 @@ uv run python -m phase2_benchmark.make_benchmark            # → benchmark/quer
 uv run python -m phase3_blocking.build_name_index           # → sdn_names table + indexes
 uv run python -m phase3_blocking.run_blocking --split dev   # → benchmark/candidates_dev.jsonl
 uv run python -m phase3_blocking.eval_blocking --split dev  # → benchmark/blocking_report_dev.json
+uv run python -m phase4_adjudication.run_adjudication --split dev --judge rules   # rules only, no LLM
+uv run python -m phase4_adjudication.run_adjudication --split dev                 # LLM (key in .env)
+uv run pytest                                               # tests (-m slow for the exhaustive sweeps)
 ```
+
+LLM keys go in `.env`: `GOOGLE_API_KEY` (Gemini, the default) or `GROQ_API_KEY` with
+`LLM_PROVIDER=groq`.
 
 Requires `DATABASE_URL` in `.env` (see `.env.example`).

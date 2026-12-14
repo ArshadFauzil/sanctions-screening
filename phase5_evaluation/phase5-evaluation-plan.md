@@ -28,6 +28,23 @@ A single accuracy number would hide exactly the errors that count — a system t
 by escalating everything ambiguous is excellent; one that is 99% accurate by occasionally
 clearing a true hit is unusable.
 
+### 1b. The question this phase must answer first: does the LLM earn its place?
+
+A fully deterministic flow can do most of this job — the code precheck already settles ~84% of
+shortlisted pairs (Phase 4 §1). The LLM is justified only if it beats a **well-built rules
+engine** on the residual: names that are different rather than misspelled (Hassan vs Hussein),
+naming conventions (patronymics, kunyas, particles, double surnames), nicknames, place names, and
+a disposition note an analyst can accept. That is a measurable claim, so it is measured (§7, A1
+vs A2) and the decision rule is written down before the test run (§9). If rules-only ties, the
+project ships rules-only and says so — "I measured it and the LLM did not pay for itself" is a
+stronger engineering result than "I used an LLM".
+
+▸ **Concept — the circularity trap.** The Phase 2 benchmark was generated *from the project's
+own rule tables*: transliterations from `TRANSLITERATION_GROUPS`, legal forms from
+`LEGAL_SUFFIXES`. A rules engine that uses the same tables is being tested on its own
+definitions and will look nearly perfect — a result that says nothing about real customer data.
+A fair comparison needs test cases the rules did not write. §3.2 adds two such sets.
+
 ---
 
 ## 2. What the ground truth says, unit by unit
@@ -47,6 +64,8 @@ negative pair, so wrong-entity confirmations are measurable on positives as well
 ---
 
 ## 3. The dataset — what to add before Phase 4 is built
+
+### 3.1 Hard strata
 
 The current benchmark has a blind spot measured in Phase 4 §1: the code precheck clears almost
 every negative on location before the LLM sees it (only 21 of 750 dev negatives reach the LLM).
@@ -73,6 +92,50 @@ stratum in hash order, so adding new queries to a stratum would move some *exist
 between dev and test — leaking queries you have already looked at into test. Freeze the current
 `split` field for existing queries and assign only new ones (by the same hash, with a fixed
 threshold rather than a count). A test asserts no existing query changed split.
+
+### 3.2 Test cases your own rules did not write
+
+**(a) The OFAC alias set — real-world variation, free.** OFAC records how the same party has
+been written by different sources: `Hassan Mofakhami Shahrestani` is also listed as
+`Hassan Mofakhmi Shahrashtani`. Nobody on this project generated that variation, so neither the
+rules nor the prompt was written around it. Measured on the 23 Sep 2026 list, scoring each alias
+against the *other* names of its own entry:
+
+| similarity of the alias to the entry's other names | individuals | entities |
+|---|---|---|
+| ≥ 0.97 (near-identical: trivial) | 2,791 | 2,775 |
+| **0.85 – 0.97** (spelling and transliteration variants) | **5,450** | **2,190** |
+| **0.50 – 0.85** (dropped/added tokens, reordering, partial names) | **2,322** | **4,736** |
+| < 0.50 (former names, translations: not linkable by name at all) | 229 | 3,360 |
+
+How the set is built and scored:
+- **Sample** ~300 aliases from the two middle bands, stratified by subject type and band (fixed
+  hash order, so the sample is reproducible). Exclude the ≥ 0.97 band (trivial) and the < 0.50
+  band (out of scope for any name-based method — report its size as a stated limit).
+- **Query** = the alias as the customer name, plus customer attributes taken from the entry
+  exactly as Phase 2 does (`customer_attributes()`).
+- **Leave-one-name-out.** The alias itself must disappear for that query — otherwise blocking
+  finds it at score 1.0 and the adjudicator sees an exact name. Blocking runs with that one
+  `sdn_names` row excluded (an `exclude_name_ids` argument used only by the evaluator), and the
+  candidate's profile given to the adjudicator omits it.
+- **Label.** The entity is the same, but whether the alias counts as a full name match is not
+  known. So the acceptable outcomes are `true_match` *or* `possible_match`; `false_positive` is a
+  **missed hit** (Tier 1). Every other shortlisted candidate is a different entity, so the set
+  also measures wrong-entity confirmations on real near-collisions (two listed `Mohamed HASSAN`s).
+- **Label noise.** OFAC occasionally lists one person twice or attaches a relative's name as an
+  alias. Before the test run, read 30 random sampled pairs and drop any that are not the same
+  party; record how many, and log each as the "label wrong" error class (§8).
+
+**(b) Held-out table entries — variants nobody wrote down.** Split every equivalence table
+(`TRANSLITERATION_GROUPS`, `NICKNAME_GROUPS`, `COUNTRY_ALIASES`) by a fixed hash of each spelling:
+about two-thirds **known**, one-third **held out**. In this experiment the rules engine, the
+prompt's fact list and blocking's nickname expansion see only the known part; the held-out
+spellings are used *only* to generate test queries (MUHAMED, MEHMET, Paco, Moskva, …). Every
+transliteration, nickname and attribute-noise query is tagged `seen` or `unseen`.
+
+Rules cannot know a pair that is not in their table; the question is whether the LLM's own
+knowledge covers it. Report every metric separately for `seen` and `unseen`. This is an
+*experiment* configuration: the shipped system still uses the full tables.
 
 ---
 
@@ -127,7 +190,7 @@ Note how wide the intervals are at this size; this is why §6 matters.
 - **Analyst workload vs name-only screening at the same recall.** Name-only screening has to
   lower its threshold until it stops missing hits, and every alert above the threshold goes to an
   analyst. Measured in Phase 3 on dev: to catch every true individual it must alert at ≥ 0.80 —
-  **996 alerts**; for entities it **never reaches 100% recall** at any tested threshold (83.8% at
+  **1,012 alerts** (996 before Phase 4's nickname expansion); for entities it **never reaches 100% recall** at any tested threshold (83.8% at
   0.80). The adjudicator's comparable number is the count of `possible_match` dispositions at zero
   misses. This comparison is the project's business case.
 - **Cost** — LLM calls, input/output tokens, and latency (p50, p95) per 1,000 customers screened.
@@ -195,7 +258,7 @@ into "I can show what each part contributes".
 | | configuration | LLM calls (dev) | question it answers |
 |---|---|---|---|
 | A0 | fuzzy threshold only (Phase 3 baseline) | 0 | what is the status quo? |
-| A1 | precheck + **name verdict from string similarity**, no LLM | 0 | **does the LLM add anything at all?** |
+| A1 | **strong rules-only adjudicator** (below), no LLM | 0 | **does the LLM add anything at all?** |
 | A2 | full system, prompt v1 | ~300–450 | the headline |
 | A3 | LLM given the match rule and asked for the outcome directly; no `decide()` | ~300–450 | does "LLM judges facts, code applies policy" (Phase 4 Decision 2) matter? |
 | A4 | no precheck: every shortlisted pair to the LLM | ~1,000 | what do the code rules save, in cost *and* in errors? (run on a 200-query sample if quota is short) |
@@ -203,10 +266,31 @@ into "I can show what each part contributes".
 | A6 | model swap: Gemini Flash vs Groq `gpt-oss-120b` | ~300–450 | is the result a property of the design or of one model? |
 | A7 | without nickname facts in the prompt | ~40 (nickname cases only) | does giving facts beat relying on model recall? |
 
-A1 deserves special care: if string similarity plus your rules does almost as well as the LLM, that
-is a finding to report, not hide — and the LLM's value is then concentrated in the near-miss and
-nickname strata, which the table will show. A3 is the most interesting result for an interview:
-it puts a number on the architectural principle.
+**A1 must be a strong baseline, not a strawman.** Beating a weak baseline proves nothing. A1
+(`phase4_adjudication/rules_adjudicator.py`) keeps the same precheck and the same `decide()`;
+only the source of the facts changes — a deterministic `name_verdict()` and `location_verdict()`
+returning the same `NameVerdict` / reason codes the LLM returns:
+
+1. Normalised equality, or the same tokens in another order → `MATCH` (`WORD_ORDER`).
+2. Token alignment between customer and listed name. A pair of tokens links if it is exact, an
+   equivalence in the (known) tables, a consistent initial (→ `PARTIAL`, `INITIAL`), or
+   Jaro-Winkler ≥ τ_match (→ `TYPO`). Listed tokens left unlinked (a middle name, a patronymic)
+   → `PARTIAL` (`TOKEN_MISSING`). A given name or surname that links to nothing and scores below
+   τ_mismatch → `MISMATCH` (`DIFFERENT_GIVEN_NAME`).
+3. Entities: compare stems; legal forms ignored; acronym equality → `PARTIAL` (`ACRONYM`); an
+   unlinked distinctive token (IDF above a threshold) → `MISMATCH`.
+4. Location: `pycountry` plus the (known) country and city alias tables; an unrecognised value
+   counts as *missing*, never as a conflict.
+5. Disposition note: a template filled from the verdicts and reason codes.
+
+τ_match, τ_mismatch and the IDF threshold are tuned on dev by grid search — constraint: zero
+missed hits on dev; objective: fewest `possible_match` escalations. Give A1 the same tuning
+effort as the prompt (the same number of dev iterations), and freeze both before the test run.
+
+Report A1 vs A2 per stratum — `seen` vs `unseen` variants, OFAC aliases by band, near-miss
+negatives, nicknames — because the LLM's value, if any, should be concentrated exactly there; an
+aggregate tie can hide a large difference on unseen variants. A3 is the most interesting result
+for an interview after A1: it puts a number on "LLM judges facts, code applies policy".
 
 Quota: with the response cache, A5 is free and A7 reuses most of A2. Schedule A2, A3, A6 on
 separate days if the free tier's daily token limit is tight.
@@ -257,8 +341,14 @@ looks best afterwards.
 2. In the same file, state the claims you intend to make and their thresholds — for example:
    *"missed hits: 0 of 739 (95% upper bound below 0.5%); wrong-entity confirmations: 0;
    policy-violation rate below 3%"*.
-3. Run blocking and the adjudicator on test once; run the evaluator.
-4. Report every pre-registered metric, including any that failed. A pre-registered claim that
+3. Pre-register the **LLM-justification rule** — for example: *"The LLM adjudicator (A2) is
+   adopted over rules-only (A1) only if, on test, (i) both Tier 1 gates hold for A2, and (ii) A2
+   either passes a Tier 1 gate that A1 fails, or produces at least 15% fewer `possible_match`
+   escalations than A1 with McNemar p < 0.05 on the paired outcomes. Otherwise A1 ships, and the
+   LLM is kept, if at all, only to draft disposition notes."* Choose the margin before you see
+   test results, and say in the README which branch happened.
+4. Run blocking, A1 and A2 on test once; run the evaluator.
+5. Report every pre-registered metric, including any that failed. A pre-registered claim that
    failed, reported honestly with its error analysis, is more credible than a clean table.
 
 ---
@@ -274,13 +364,21 @@ looks best afterwards.
 2. **The funnel** (§4 Tier 3) — what happened to every customer.
 3. **Workload vs name-only screening** at matched recall — the business case.
 4. **The confusion matrix** on true entities, and outcomes on near-miss negatives.
-5. **The ablation table** — what each design decision contributed, especially A1 and A3.
+5. **Rules vs LLM** — A1 vs A2 per stratum (seen / unseen variants, OFAC aliases, near-miss
+   negatives), with the pre-registered verdict: which one ships, and why. Then the rest of the
+   ablation table, especially A3.
 6. **Consistency** — the three-run flip rate.
-7. **Analyst review** — you, as an AML analyst, read 50 random `possible_match` and 25
-   `true_match` disposition notes and record whether you would accept each. "Disposition notes
-   accepted by a practising AML analyst: x/75" is evidence few portfolio projects can offer.
-8. **What this does not show**: synthetic customers, a single sanctions list, labels defined by
-   one analyst's rule, a free-tier model. A reviewer trusts a project that states its limits.
+7. **Analyst review, blind** — you, as an AML analyst, rate 50 random `possible_match` and 25
+   `true_match` disposition notes: would you accept each? Mix A1's template notes and A2's LLM
+   notes for the same cases and hide which is which (a script shuffles them and keeps the key),
+   so the comparison of note quality is not coloured by knowing the source. "Disposition notes
+   accepted by a practising AML analyst: x/75 (LLM) vs y/75 (rules)" is evidence few portfolio
+   projects can offer.
+8. **What this does not show**: synthetic customers (the OFAC alias set is real variation, but
+   its customers are still constructed), a single sanctions list, labels defined by one analyst's
+   rule, a free-tier model, and aliases with no name similarity at all (former names,
+   translations — 3,589 on this list), which no name-based method can link. A reviewer trusts a
+   project that states its limits.
 
 ---
 
@@ -290,25 +388,31 @@ looks best afterwards.
 phase2_benchmark/make_benchmark.py, perturbations.py
                                          + near-miss, name-only, nickname, attribute-noise cases (§3)
 common/reference_tables.py               + NEAR_MISS_GIVEN_NAMES, NEAR_MISS_ENTITY_TOKENS
+common/holdout.py                        known / held-out split of the equivalence tables (§3.2b)
+phase3_blocking/blocking.py              + exclude_name_ids (evaluation only: leave-one-name-out)
+phase4_adjudication/rules_adjudicator.py A1: deterministic name/location verdicts, same decide() (§7)
 phase2_benchmark/split.py                + freeze existing splits; threshold assignment for new queries
 phase5_evaluation/
     __init__.py
     golden.jsonl                         hand-labelled hard cases (§8)
+    make_alias_set.py                    OFAC alias set: sample, leave-one-name-out queries (§3.2a)
+    blind_review.py                      shuffles A1/A2 notes for the blind analyst review (§10)
     PREREGISTRATION.md                   written before the test run (§9)
     eval_adjudication.py                 Tier 1–4 metrics, funnel, slices, bootstrap CIs, errors CSV, reports
     consistency_runs.py                  3 cache-off runs + flip-rate report (§5)
     ablate.py                            runs A1–A7 configurations; McNemar comparisons (§6, §7)
     run_golden.py                        golden-set gate (§8)
     reports/                             report_<split>.json / .md, errors_<split>.csv
-tests/test_benchmark_v2.py               near-miss tables disjoint; no existing query changed split
+tests/test_benchmark_v2.py               near-miss tables disjoint; no existing query changed split;
+                                         known and held-out spellings disjoint; alias queries excluded from blocking
 ```
 
 ## 12. Order of work
 
 | when | work |
 |---|---|
-| before Phase 4 code | §3 dataset additions; freeze splits; golden set drafted (≈ ½ day) |
+| before Phase 4 code | §3.1 strata; §3.2 OFAC alias set and held-out table split; freeze splits; golden set drafted (≈ 1 day) |
 | during Phase 4 | unit tests and golden set on every change; dev reports with cache on |
-| end of Phase 4 | full dev evaluation; A1, A5 (free); error analysis; one prompt revision if needed |
+| end of Phase 4 | build and tune A1 (rules-only) with the same effort as the prompt; full dev evaluation; A1 vs A2 per stratum; A5 (free); error analysis |
 | following days (quota) | A2 / A3 / A6 / A7 ablations; consistency runs |
-| last | pre-register; single test run; README |
+| last | pre-register (including the LLM-justification rule); single test run of A1 and A2; blind note review; README |

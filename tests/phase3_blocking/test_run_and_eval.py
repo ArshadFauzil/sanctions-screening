@@ -199,6 +199,6 @@ def test_dev_split_matches_blocking_md(conn, tmp_path, monkeypatch, capsys):
     assert (ops[(5, 0.5)]["recall"], ops[(5, 0.5)]["pairs"], ops[(5, 0.5)]["queries_with_candidates"]) == (1.0, 3229, 835)
     assert ops[(5, 0.6)]["recall"] == 1.0 and ops[(5, 0.7)]["recall"] < 1.0      # the cliff
     base = {x["threshold"]: x for x in r["fuzzy_only_baseline"]["individual"]}
-    assert base[0.85]["recall"] == 1.0 and base[0.80]["alerts"] == 996
+    assert base[0.85]["recall"] == 1.0 and base[0.80]["alerts"] == 1012     # 996 before nickname expansion
     ent = {x["threshold"]: x for x in r["fuzzy_only_baseline"]["entity"]}
     assert max(x["recall"] for x in ent.values()) < 1.0    # name-only screening never catches every entity

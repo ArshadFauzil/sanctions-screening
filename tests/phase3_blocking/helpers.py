@@ -102,8 +102,9 @@ class _FakeCursor:
 
 
 def generate_params(conn: FakeConnection) -> dict:
-    """The parameters of the last GENERATE_SQL call."""
-    for sql, params in reversed(conn.executed):
+    """The parameters of the FIRST GENERATE_SQL call (the query itself; later
+    calls are nickname variants)."""
+    for sql, params in conn.executed:
         if "UNION ALL" in sql:
             return params
     raise AssertionError("GENERATE_SQL was never executed")

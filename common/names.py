@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 import unicodedata
 
-from common.reference_tables import GENERIC_CORPORATE_TOKENS, LEADING_LEGAL_FORMS, LEGAL_SUFFIXES
+from common.reference_tables import COUNTRY_ALIASES, GENERIC_CORPORATE_TOKENS, LEADING_LEGAL_FORMS, LEGAL_SUFFIXES
 
 # Longest suffix first, so "L.L.C." is matched before "L".
 _SUFFIX_PATTERNS = sorted(LEGAL_SUFFIXES, key=len, reverse=True)
@@ -112,3 +112,30 @@ def strip_legal_forms(name: str) -> str:
                 s, changed = s[len(form) + 1:].strip(), True
                 break
     return s or original
+
+
+def normalize_country(raw: str | None) -> str | None:
+    """ISO 3166 alpha-3 code for a country string, or None if it is not one.
+
+    'Russia', 'Russian Federation' and 'RUS' all give 'RUS'. OFAC's 'Region: X'
+    prefix is ignored. None means "cannot say": a state or province ('Jalisco'),
+    a historic state ('USSR'), a disputed region ('Crimea') or noise. Callers
+    must treat None as NOT DECISIVE — failing to normalise a country must never
+    turn into a conflict that clears a sanctions hit.
+    """
+    if not raw or not raw.strip():
+        return None
+    norm = normalize(raw)
+    if norm.startswith("REGION "):
+        norm = norm[len("REGION "):]
+    if norm in COUNTRY_ALIASES:
+        return COUNTRY_ALIASES[norm]
+    import pycountry  # local import: only the adjudicator needs it
+
+    for candidate in (raw.strip(), norm):
+        try:
+            return pycountry.countries.lookup(candidate).alpha_3
+        except LookupError:
+            continue
+    return None
+

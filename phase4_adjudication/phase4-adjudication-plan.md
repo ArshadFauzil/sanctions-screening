@@ -8,6 +8,10 @@ match rule you set, and without ever clearing a true sanctions hit.
 Every design choice states *what* was chosen, *why*, and *what the alternative would have cost*.
 Concept boxes (▸) explain the agentic-development ideas as they come up.
 
+**Status (29 Oct 2026): implemented.** What was built, how to run it and what was measured:
+`phase4_adjudication/README.md`. Measured on dev: the code precheck settles 2,727 of 3,229
+pairs (84.5%), clears no true pair, and leaves 267 customers for the judge.
+
 **Read with:** `phase3_blocking/blocking.md` (Phase 3, the input to this phase) and
 `phase5_evaluation/phase5-evaluation-plan.md` (how this phase is measured — written first, on purpose; see §0).
 
@@ -373,6 +377,8 @@ phase4_adjudication/
     llm.py                  get_llm(role), response cache, retries, token accounting
     prompts/adjudicate_v1.md
     graph.py                CaseState, nodes, edges, compile(checkpointer)
+    rules_adjudicator.py    rules-only baseline (Phase 5 §7, A1): deterministic name/location
+                            verdicts feeding the same decide() — the LLM must beat it to ship
     run_adjudication.py     every query in a split → benchmark/adjudications_<split>.jsonl
                             (run: uv run python -m phase4_adjudication.run_adjudication --split dev)
 tests/                      (project root, so pytest finds every phase)
