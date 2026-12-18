@@ -1,6 +1,6 @@
 # Tests
 
-Phase 3 (blocking) has 1,082 test cases and Phase 4 (adjudication) 424. Property tests add about 5,500 randomly generated inputs on
+Phase 3 (blocking) has 1,082 test cases, Phase 4 (adjudication) 424 and the screening layer 98. Property tests add about 5,500 randomly generated inputs on
 top of those. The slow sweeps run about 10,600 real blocking queries against the full OFAC list.
 
 ## Running
@@ -21,8 +21,8 @@ Without them, those tests are **skipped**, not failed, so the unit tests still r
 A healthy run ends like this:
 
 ```
-1490 passed, 11 deselected, 5 xfailed      (fast; the 11 deselected are the slow ones)
-11 passed, 1495 deselected                (-m slow)
+1587 passed, 1 skipped, 11 deselected, 5 xfailed   (fast; the skip is the real-Kafka test)
+11 passed, 1593 deselected                (-m slow)
 ```
 
 `xfailed` means "expected to fail". Each one is a known gap with its reason attached (see below).
@@ -44,6 +44,12 @@ the provider and scripts successes, rate limits and malformed output.
 | `test_rules_adjudicator.py` | A1's verdicts, including the real dev-split cases it first got wrong |
 | `test_graph.py` | routing, retry, partial fail-safe, provider outage, chunks of 20, the record, interrupt and resume |
 | `test_run_adjudication.py` | operating point, label stripping; `-m slow`: the whole dev split with A1 (0 true pairs cleared by rules) |
+
+## Screening (`tests/screening/`, 98 tests)
+
+The cache and the request path. No Kafka needed: `fake_kafka.py` is an in-process stand-in for a
+broker. One test runs against a real broker when `KAFKA_BOOTSTRAP` is set (`uv run pytest -m kafka`).
+The table of what each file pins is in `screening/README.md` §7.
 
 ## Which technique is tested where
 

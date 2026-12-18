@@ -22,6 +22,9 @@ phase4_adjudication/  the adjudicator: precheck rules, one LLM judgement per cus
     run_adjudication.py, prompts/adjudicate_v1.md
     phase4-adjudication-plan.md   design and reasoning
     README.md                     what was built, how to run it, measurements
+screening/            the request path: cache lookup → blocking → adjudication → cache write
+    keys.py, versions.py, cache.py, kafka_cache.py, pipeline.py, cli.py, docker-compose.kafka.yml
+    README.md                     design: cache key, expiry, what is never cached, Kafka as a table
 phase5_evaluation/    evaluation of the adjudicator (planned)
     phase5-evaluation-plan.md
 data/                 sdn.xml, sdn_advanced.xml — not committed (download from OFAC)
@@ -41,10 +44,14 @@ uv run python -m phase3_blocking.run_blocking --split dev   # → benchmark/cand
 uv run python -m phase3_blocking.eval_blocking --split dev  # → benchmark/blocking_report_dev.json
 uv run python -m phase4_adjudication.run_adjudication --split dev --judge rules   # rules only, no LLM
 uv run python -m phase4_adjudication.run_adjudication --split dev                 # LLM (key in .env)
+uv run python -m screening.cli --judge rules --repeat 2 --customer '{...}'          # one request, cached
 uv run pytest                                               # tests (-m slow for the exhaustive sweeps)
 ```
 
 LLM keys go in `.env`: `GOOGLE_API_KEY` (Gemini, the default) or `GROQ_API_KEY` with
 `LLM_PROVIDER=groq`.
+
+The shared cache needs Kafka: `docker compose -f screening/docker-compose.kafka.yml up -d` and
+`KAFKA_BOOTSTRAP=localhost:9092` in `.env`. Without it the CLI uses an in-memory cache.
 
 Requires `DATABASE_URL` in `.env` (see `.env.example`).
